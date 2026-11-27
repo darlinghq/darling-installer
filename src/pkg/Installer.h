@@ -120,7 +120,7 @@ private:
 	void applyOwner(const char* path, const struct stat& st, int flags);
 	static void applyMtime(const char* path, const struct stat& st, int flags);
 	
-	void runInstallStepScript(const char* scriptName);
+	void runInstallStepScript(const char* scriptName, const char* fallbackName = nullptr);
 	int runScript(const char* scriptName, const char* scriptTempDir, const char* installLocation);
 	static void throwScriptExitCode(int exitCode);
 	
