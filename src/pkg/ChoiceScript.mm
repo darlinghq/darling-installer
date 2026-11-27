@@ -1,5 +1,6 @@
 #include "ChoiceScript.h"
 #include <dlfcn.h>
+#include <cctype>
 #include <cstring>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
@@ -44,6 +45,7 @@ namespace
 		JSValueRef (*ValueMakeString)(JSContextRef, JSStringRef);
 		JSValueRef (*ValueMakeUndefined)(JSContextRef);
 		bool (*ValueIsBoolean)(JSContextRef, JSValueRef);
+		bool (*ValueIsNumber)(JSContextRef, JSValueRef);
 	};
 
 	const JSApi* loadApi()
@@ -81,6 +83,7 @@ namespace
 		LOAD(ValueMakeString, "JSValueMakeString")
 		LOAD(ValueMakeUndefined, "JSValueMakeUndefined")
 		LOAD(ValueIsBoolean, "JSValueIsBoolean")
+		LOAD(ValueIsNumber, "JSValueIsNumber")
 #undef LOAD
 		ok = true;
 		return &api;
@@ -485,14 +488,21 @@ void ChoiceScript::setChoices(const std::vector<ChoiceState>& choices)
 bool ChoiceScript::evaluate(const std::string& expression, bool& result, std::string& error)
 {
 	JSValueRef value = nullptr;
+	std::string body = expression;
 
-	if (!m_impl->run("(" + expression + "\n)", &value, error))
+	// Script attributes such as installation-check are often written as statements, "check();".
+	while (!body.empty() && (body.back() == ';' || isspace((unsigned char) body.back())))
+		body.pop_back();
+	if (!m_impl->run("(" + body + "\n)", &value, error))
 		return false;
-	// QUIRK: only the boolean true selects; a string or a number gives false, not its JavaScript
-	// truthiness. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2),
-	// a choice with selected="'abc'" was deselected, one with selected="0" too.
-	// Test: "a condition that is not a boolean is false (observed on macOS)"
-	result = m_impl->api->ValueIsBoolean(m_impl->ctx, value) && m_impl->api->ValueToBoolean(m_impl->ctx, value);
+	// QUIRK: a boolean or a number selects by its value; a string gives false, not its JavaScript
+	// truthiness. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2), a
+	// choice with selected="'abc'" was deselected, one with selected="0" too; product archives
+	// select choices with "choices.a.selected || choices.b.selected", a number given the quirk above.
+	// Tests: "a condition that is not a boolean is false (observed on macOS)",
+	// "a condition combining choices with || selects the choice"
+	JSContextRef ctx = m_impl->ctx;
+	result = (m_impl->api->ValueIsBoolean(ctx, value) || m_impl->api->ValueIsNumber(ctx, value)) && m_impl->api->ValueToBoolean(ctx, value);
 	return true;
 }
 
