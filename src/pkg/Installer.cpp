@@ -1299,12 +1299,15 @@ static std::string concatPaths(std::string p1, std::string p2)
 	return joined;
 }
 
-void Installer::runInstallStepScript(const char* scriptName)
+void Installer::runInstallStepScript(const char* scriptName, const char* fallbackName)
 {
 	std::string script;
 	int exitCode;
 	
 	script = m_pkgInfo->script(scriptName);
+	// Flat packages only have preinstall and postinstall, which also run on upgrades.
+	if (script.empty() && fallbackName)
+		script = m_pkgInfo->script(fallbackName);
 		
 	if (!script.empty())
 	{
@@ -1372,7 +1375,10 @@ int Installer::installPayload(const char* subdir)
 		phase("Running installer actions (preinstall)...", -1);
 
 		// run preinstall script
-		runInstallStepScript(isUpgrade ? PackageInfoXml::SCRIPT_PREUPGRADE : PackageInfoXml::SCRIPT_PREINSTALL);
+		if (isUpgrade)
+			runInstallStepScript(PackageInfoXml::SCRIPT_PREUPGRADE, PackageInfoXml::SCRIPT_PREINSTALL);
+		else
+			runInstallStepScript(PackageInfoXml::SCRIPT_PREINSTALL);
 	}
 
 	info("Extracting files");
@@ -1384,7 +1390,10 @@ int Installer::installPayload(const char* subdir)
 		phase("Running installer actions (postinstall)...", 80);
 
 		// run postinstall script
-		runInstallStepScript(isUpgrade ? PackageInfoXml::SCRIPT_POSTUPGRADE : PackageInfoXml::SCRIPT_POSTINSTALL);
+		if (isUpgrade)
+			runInstallStepScript(PackageInfoXml::SCRIPT_POSTUPGRADE, PackageInfoXml::SCRIPT_POSTINSTALL);
+		else
+			runInstallStepScript(PackageInfoXml::SCRIPT_POSTINSTALL);
 		runInstallStepScript(PackageInfoXml::SCRIPT_POSTFLIGHT);
 		
 		// cleanup
