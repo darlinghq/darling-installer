@@ -27,14 +27,19 @@
 static std::string stripPackageSuffix(std::string name);
 
 Installer::Installer(const char* pkg, const char* target)
-: m_pkg(pkg)
 {
 	std::shared_ptr<FileReader> file;
 	struct stat st;
-	char origCwd[PATH_MAX];
+	char origCwd[PATH_MAX], resolved[PATH_MAX];
 	
-	if (::stat(pkg, &st) != 0 || !S_ISREG(st.st_mode))
+	// A flat package is a file, one in the bundle format a directory
+	if (::stat(pkg, &st) != 0 || !(S_ISREG(st.st_mode) || (S_ISDIR(st.st_mode) && BundlePackage::isBundlePackage(pkg)))
+			|| !::realpath(pkg, resolved))
 		throw std::runtime_error(std::string("Error - the package path specified was invalid: '") + pkg + "'.");
+	// Scripts get the package's path, and they run in another directory
+	m_pkgPath = resolved;
+	m_pkg = m_pkgPath.c_str();
+	const bool isBundle = S_ISDIR(st.st_mode);
 	
 	if (target != nullptr)
 	{
@@ -49,8 +54,16 @@ Installer::Installer(const char* pkg, const char* target)
 		m_target = path;
 	}
 	
-	file.reset(new FileReader(pkg));
-	m_xar.reset(new XARArchive(file));
+	if (isBundle)
+	{
+		m_bundle = std::make_shared<BundlePackage>(m_pkgPath);
+		m_archive = m_bundle;
+	}
+	else
+	{
+		file.reset(new FileReader(m_pkgPath));
+		m_archive.reset(new XARArchive(file));
+	}
 	
 	getcwd(origCwd, sizeof(origCwd));
 	m_originalCwd = origCwd;
@@ -62,7 +75,7 @@ void Installer::loadChoices()
 		return;
 	m_choicesLoaded = true;
 	
-	std::shared_ptr<Reader> distributionFile(m_xar->openFile("Distribution"));
+	std::shared_ptr<Reader> distributionFile(m_archive->openFile("Distribution"));
 	if (!distributionFile)
 		return;
 	
@@ -277,7 +290,7 @@ bool Installer::extractResources()
 		return false;
 	m_resourcesDir = dir;
 	
-	for (const std::string& path : m_xar->listFiles())
+	for (const std::string& path : m_archive->listFiles())
 	{
 		if (path.compare(0, 10, "Resources/") != 0)
 			continue;
@@ -289,11 +302,11 @@ bool Installer::extractResources()
 			continue;
 		mkParentDirs(dest.c_str(), 0755);
 		
-		std::shared_ptr<Reader> file(m_xar->openFile(path));
+		std::shared_ptr<Reader> file(m_archive->openFile(path));
 		if (!file)
 			continue;
 		extractFile(file, dest.c_str(), nullptr);
-		::chmod(dest.c_str(), m_xar->fileMode(path, mode) ? (mode & 0777) : 0644);
+		::chmod(dest.c_str(), m_archive->fileMode(path, mode) ? (mode & 0777) : 0644);
 	}
 	return true;
 }
@@ -469,6 +482,8 @@ std::string Installer::title()
 	loadChoices();
 	if (m_distribution && !m_distribution->title().empty())
 		return m_distribution->title();
+	if (m_bundle && !m_bundle->title(m_languages).empty())
+		return m_bundle->title(m_languages);
 	return stripPackageSuffix(m_pkg);
 }
 
@@ -488,6 +503,8 @@ static std::string mimeTypeOfFile(const std::string& file)
 bool Installer::resource(const char* element, Resource& resource)
 {
 	loadChoices();
+	if (!m_distribution && m_bundle)
+		return bundleResource(element, resource);
 	if (!m_distribution)
 		return false;
 	
@@ -507,7 +524,7 @@ bool Installer::resource(const char* element, Resource& resource)
 	
 	for (const std::string& path : candidates)
 	{
-		std::shared_ptr<Reader> reader(m_xar->openFile(path));
+		std::shared_ptr<Reader> reader(m_archive->openFile(path));
 		if (!reader)
 			continue;
 		
@@ -517,6 +534,26 @@ bool Installer::resource(const char* element, Resource& resource)
 		return true;
 	}
 	return false;
+}
+
+// A package in the bundle format has its Welcome, ReadMe and License files in Resources
+bool Installer::bundleResource(const char* element, Resource& resource)
+{
+	static const std::map<std::string, std::string> names = {
+		{ "welcome", "Welcome" }, { "readme", "ReadMe" }, { "license", "License" }
+	};
+	auto name = names.find(element);
+	std::string path;
+	
+	if (name == names.end() || !m_bundle->documentFile(name->second, m_languages, path))
+		return false;
+	
+	std::shared_ptr<Reader> reader(m_archive->openFile(path));
+	if (!reader)
+		return false;
+	resource.mimeType = mimeTypeOfFile(path);
+	resource.data.resize(reader->length());
+	return resource.data.empty() || reader->read(&resource.data[0], resource.data.size(), 0) == (int32_t) resource.data.size();
 }
 
 bool Installer::setTarget(const std::string& target)
@@ -923,7 +960,7 @@ static std::string stripPackageSuffix(std::string name)
 
 std::vector<std::string> Installer::domains()
 {
-	std::shared_ptr<Reader> distributionFile(m_xar->openFile("Distribution"));
+	std::shared_ptr<Reader> distributionFile(m_archive->openFile("Distribution"));
 	
 	// Only a distribution can enable domains
 	if (!distributionFile)
@@ -1062,7 +1099,7 @@ std::shared_ptr<PackageInfoXml> Installer::loadPackageInfo()
 	
 	path = getSubdirFilePath("PackageInfo");
 	
-	pkgInfoFile.reset(m_xar->openFile(path));
+	pkgInfoFile.reset(m_archive->openFile(path));
 	if (!pkgInfoFile)
 		throw std::runtime_error(path + " not found in .pkg");
 	
@@ -1124,7 +1161,7 @@ void Installer::extractPayload(const char* payloadFileName, std::string destinat
 	
 	path = getSubdirFilePath(payloadFileName);
 	
-	cpioFile.reset(m_xar->openFile(path));
+	cpioFile.reset(m_archive->openFile(path));
 
 	if (!cpioFile)
 		return; // Not an error - packages don't need to have a Payload
@@ -1306,12 +1343,13 @@ void Installer::runInstallStepScript(const char* scriptName, const char* fallbac
 	
 	script = m_pkgInfo->script(scriptName);
 	// Flat packages only have preinstall and postinstall, which also run on upgrades.
-	if (script.empty() && fallbackName)
+	// A bundle has preupgrade and postupgrade for upgrades.
+	if (script.empty() && fallbackName && !m_bundle)
 		script = m_pkgInfo->script(fallbackName);
 		
 	if (!script.empty())
 	{
-		exitCode = runScript(script.c_str(), m_scriptsDir.c_str(), m_installLocation.c_str());
+		exitCode = runScript(script.c_str(), m_scriptsTempDir.c_str(), m_installLocation.c_str());
 		if (exitCode != 0)
 			throwScriptExitCode(exitCode);
 	}
@@ -1335,15 +1373,21 @@ int Installer::installPayload(const char* subdir)
 			+ " (" + std::to_string(m_pkgInfo->installKBytes()) + " KB)");
 	phase("Installing package...", 10);
 	
-	if (m_xar->containsFile(getSubdirFilePath("Scripts")))
+	if (m_archive->containsFile(getSubdirFilePath("Scripts")) || (m_bundle && !m_bundle->scriptsDirectory().empty()))
 	{
 		if (!mkdtemp(scriptsDir))
 			throw std::runtime_error("Cannot create temporary directory for scripts");
+		m_scriptsTempDir = scriptsDir;
 		
-		// extract scripts
-		extractPayload("Scripts", scriptsDir);
-		chdir(scriptsDir);
-		m_scriptsDir = scriptsDir;
+		// The scripts of a flat package are extracted; those of a bundle run where they are
+		if (m_bundle)
+			m_scriptsDir = m_bundle->scriptsDirectory();
+		else
+		{
+			extractPayload("Scripts", scriptsDir);
+			m_scriptsDir = scriptsDir;
+		}
+		chdir(m_scriptsDir.c_str());
 		
 		// TODO: InstallationCheck and VolumeCheck scripts
 		// http://s.sudre.free.fr/Stuff/PackageMaker_Howto.html
@@ -1414,7 +1458,7 @@ int Installer::installPayload(const char* subdir)
 	
 	// Copy BOM file
 	bomPath = ReceiptsDb::getInstalledPackageBOMPath(identifier.c_str());
-	bomFile.reset(m_xar->openFile(getSubdirFilePath("Bom")));
+	bomFile.reset(m_archive->openFile(getSubdirFilePath("Bom")));
 	if (bomFile)
 		extractFile(bomFile, bomPath.c_str());
 

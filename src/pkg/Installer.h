@@ -7,7 +7,8 @@
 #include <map>
 #include <sys/types.h>
 #include <sys/stat.h>
-#include "archive/XARArchive.h"
+#include "archive/RandomAccessDirectory.h"
+#include "BundlePackage.h"
 #include "PackageInfoXml.h"
 #include "bom/BOMStore.h"
 #include "DistributionXml.h"
@@ -100,6 +101,7 @@ private:
 	bool runResource(const std::string& program, const std::vector<std::string>& args, int& exitCode);
 	bool confirmExternalProgram(const std::string& program, const std::vector<std::string>& args);
 	bool extractResources();
+	bool bundleResource(const char* element, Resource& resource);
 	const DistributionXml::Choice* findChoice(const std::string& id) const;
 	int selectionState(const DistributionXml::Line& line) const;
 	int selectionState(const std::vector<DistributionXml::Line>& lines) const;
@@ -127,15 +129,17 @@ private:
 	// Return package name used for plist
 	const char* getPackageName();
 private:
+	std::string m_pkgPath; // absolute
 	const char* m_pkg;
 	std::string m_target;
-	std::shared_ptr<XARArchive> m_xar;
+	std::shared_ptr<RandomAccessDirectory> m_archive; // a flat package (xar) or m_bundle
+	std::shared_ptr<BundlePackage> m_bundle; // null for a flat package
 	std::string m_originalCwd;
 	
 	// State for the currently installed sub-package
 	const char* m_subdir = "";
 	std::shared_ptr<PackageInfoXml> m_pkgInfo;
-	std::string m_scriptsDir, m_installLocation;
+	std::string m_scriptsDir, m_scriptsTempDir, m_installLocation;
 
 	ConsoleInstallerDelegate m_console;
 	InstallerDelegate* m_delegate = &m_console;

@@ -36,6 +36,7 @@ set(INSTALLER_ENGINE_SOURCES
 	src/pkg/PackageInfoXml.cpp
 	src/pkg/ReceiptsDb.cpp
 	src/pkg/Installer.cpp
+	src/pkg/BundlePackage.cpp
 	src/pkg/InstallerDelegate.cpp
 	src/pkg/Volumes.cpp
 	src/pkg/Uninstaller.cpp
