@@ -39,6 +39,7 @@ Installer::Installer(const char* pkg, const char* target)
 	// Scripts get the package's path, and they run in another directory
 	m_pkgPath = resolved;
 	m_pkg = m_pkgPath.c_str();
+	const bool isBundle = S_ISDIR(st.st_mode);
 	
 	if (target != nullptr)
 	{
@@ -53,7 +54,7 @@ Installer::Installer(const char* pkg, const char* target)
 		m_target = path;
 	}
 	
-	if (S_ISDIR(st.st_mode))
+	if (isBundle)
 	{
 		m_bundle = std::make_shared<BundlePackage>(m_pkgPath);
 		m_archive = m_bundle;
