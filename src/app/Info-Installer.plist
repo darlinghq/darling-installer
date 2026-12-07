@@ -36,6 +36,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.apple.installer-package-archive</string>
+				<string>com.apple.installer-package</string>
 			</array>
 			<key>CFBundleTypeExtensions</key>
 			<array>
