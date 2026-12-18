@@ -18,6 +18,10 @@ public:
 	// Install relative to what path
 	std::string installLocation() const;
 	
+	// Where a package of the system volume group is installed instead of installLocation() when the target is the
+	// startup volume (the system-volume-group-install-location attribute); empty when there is none
+	std::string systemVolumeGroupInstallLocation() const;
+
 	// Can be installed to a different location than installLocation()?
 	bool relocatable() const;
 	

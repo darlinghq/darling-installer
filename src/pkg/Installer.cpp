@@ -1106,6 +1106,23 @@ std::shared_ptr<PackageInfoXml> Installer::loadPackageInfo()
 	return std::make_shared<PackageInfoXml>(pkgInfoFile);
 }
 
+// A package that names a system volume group install location is installed there, not at its install location, when
+// the target is the startup volume: the contents of /System that such a package brings end up under /Library/Apple.
+std::string Installer::effectiveInstallLocation() const
+{
+	std::string target = m_target;
+	while (target.length() > 1 && target.back() == '/')
+		target.pop_back();
+
+	if (target == "/")
+	{
+		std::string location = m_pkgInfo->systemVolumeGroupInstallLocation();
+		if (!location.empty())
+			return location;
+	}
+	return m_pkgInfo->installLocation();
+}
+
 std::string Installer::getInstallLocation()
 {
 	std::string path, installLocation;
@@ -1113,7 +1130,7 @@ std::string Installer::getInstallLocation()
 	path = m_target;
 	if (path[path.length()-1] != '/') path += '/';
 	
-	installLocation = m_pkgInfo->installLocation();
+	installLocation = effectiveInstallLocation();
 	if (installLocation != "/")
 		path += installLocation;
 	if (path[path.length()-1] != '/') path += '/';
@@ -1367,7 +1384,7 @@ int Installer::installPayload(const char* subdir)
 	
 	m_pkgInfo = loadPackageInfo();
 	identifier = m_pkgInfo->identifier();
-	m_installLocation = m_pkgInfo->installLocation();
+	m_installLocation = effectiveInstallLocation();
 	
 	info("Installing package " + identifier + " version " + m_pkgInfo->version()
 			+ " (" + std::to_string(m_pkgInfo->installKBytes()) + " KB)");

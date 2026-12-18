@@ -45,6 +45,11 @@ std::string PackageInfoXml::installLocation() const
 	return xpathString("string(/pkg-info/@install-location)");
 }
 
+std::string PackageInfoXml::systemVolumeGroupInstallLocation() const
+{
+	return xpathString("string(/pkg-info/@system-volume-group-install-location)");
+}
+
 bool PackageInfoXml::relocatable() const
 {
 	std::string val = xpathString("string(/pkg-info/@relocatable)");
