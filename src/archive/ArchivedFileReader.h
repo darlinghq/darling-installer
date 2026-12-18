@@ -19,13 +19,25 @@ protected:
 	char m_buffer[4096];
 };
 
-class ArchivedFileReader_Deflate : public ArchivedFileReader
+class SeekableArchivedFileReader : public ArchivedFileReader
+{
+protected:
+	using ArchivedFileReader::ArchivedFileReader;
+	virtual void restartDecoder() = 0;
+	virtual int32_t readNext(void* buf, int32_t count) = 0;
+	bool m_finished = false;
+public:
+	int32_t read(void* buf, int32_t count, uint64_t offset) final;
+};
+
+class ArchivedFileReader_Deflate : public SeekableArchivedFileReader
 {
 public:
 	ArchivedFileReader_Deflate(std::shared_ptr<Reader> reader, int64_t size, bool gzip = false);
 	~ArchivedFileReader_Deflate();
-	int32_t read(void* buf, int32_t count, uint64_t offset) override;
 private:
+	void restartDecoder() override;
+	int32_t readNext(void* buf, int32_t count) override;
 	z_stream m_strm;
 };
 
