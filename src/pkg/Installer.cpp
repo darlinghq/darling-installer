@@ -3,6 +3,7 @@
 #include <memory>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <fcntl.h>
 #include <iostream>
 #include <ostream>
@@ -25,6 +26,31 @@
 #include <fcntl.h>
 
 static std::string stripPackageSuffix(std::string name);
+
+static bool collectScriptResult(pid_t pid, int errorPipe, int& launchError, int& exitCode)
+{
+	ssize_t received;
+	do {
+		received = read(errorPipe, &launchError, sizeof(launchError));
+	} while (received < 0 && errno == EINTR);
+	close(errorPipe);
+
+	int status;
+	pid_t waited;
+	do {
+		waited = waitpid(pid, &status, 0);
+	} while (waited < 0 && errno == EINTR);
+	if (waited != pid || (received != 0 && received != sizeof(launchError)))
+		return false;
+
+	if (WIFEXITED(status))
+		exitCode = WEXITSTATUS(status);
+	else if (WIFSIGNALED(status))
+		exitCode = 128 + WTERMSIG(status);
+	else
+		return false;
+	return true;
+}
 
 Installer::Installer(const char* pkg, const char* target)
 {
@@ -369,19 +395,23 @@ bool Installer::runResource(const std::string& program, const std::vector<std::s
 	}
 	
 	close(pipes[1]);
-	int err = 0, status = 0;
-	ssize_t rd = (pid > 0) ? read(pipes[0], &err, sizeof(err)) : 0;
-	close(pipes[0]);
 	if (pid < 0)
-		return false;
-	waitpid(pid, &status, 0);
-	
-	if (rd > 0)
 	{
-		warn("cannot run '" + program + "': " + strerror(err));
+		close(pipes[0]);
 		return false;
 	}
-	exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+
+	int launchError = 0;
+	if (!collectScriptResult(pid, pipes[0], launchError, exitCode))
+	{
+		warn("cannot collect result for '" + program + "'");
+		return false;
+	}
+	if (launchError != 0)
+	{
+		warn("cannot run '" + program + "': " + strerror(launchError));
+		return false;
+	}
 	return true;
 }
 
@@ -1529,16 +1559,12 @@ void Installer::removeDirectory(const char* dir)
 int Installer::runScript(const char* scriptName, const char* scriptTempDir, const char* installLocation)
 {
 	int pipes[2];
-	int pid;
-	
-	pipe(pipes);
-	
-	pid = fork();
-	
-	if (!pid)
+	if (pipe(pipes) != 0)
+		throw std::runtime_error("Cannot open launch pipe for " + std::string(scriptName));
+
+	pid_t pid = fork();
+	if (pid == 0)
 	{
-		int err;
-		
 		close(pipes[0]);
 		fcntl(pipes[1], F_SETFD, FD_CLOEXEC);
 
@@ -1551,34 +1577,22 @@ int Installer::runScript(const char* scriptName, const char* scriptTempDir, cons
 
 		execl(scriptName, scriptName, m_pkg, installLocation, m_target.c_str(), nullptr);
 
-		err = errno;
-		write(pipes[1], &err, sizeof(err));
-		_exit(err);
-		
-		__builtin_unreachable();
+		int launchError = errno;
+		write(pipes[1], &launchError, sizeof(launchError));
+		_exit(127);
 	}
-	else
+
+	close(pipes[1]);
+	if (pid < 0)
 	{
-		int status, err, rd;
-		
-		close(pipes[1]);
-		
-		rd = read(pipes[0], &err, sizeof(err));
 		close(pipes[0]);
-		
-		waitpid(pid, &status, 0);
-		
-		if (rd > 0)
-		{
-			// problem running the script
-			std::stringstream ss;
-			ss << "Cannot run script " << scriptName << ": " << strerror(err);
-			throw std::runtime_error(ss.str());
-		}
-		else
-		{
-			// get script's exit code
-			return WEXITSTATUS(status);
-		}
+		throw std::runtime_error("Cannot start script " + std::string(scriptName));
 	}
+
+	int launchError = 0, exitCode;
+	if (!collectScriptResult(pid, pipes[0], launchError, exitCode))
+		throw std::runtime_error("Cannot collect result for script " + std::string(scriptName));
+	if (launchError != 0)
+		throw std::runtime_error("Cannot run script " + std::string(scriptName) + ": " + strerror(launchError));
+	return exitCode;
 }
