@@ -114,6 +114,7 @@ private:
 	void extractPayload(const char* payloadFileName, std::string destinationDir);
 	int installPayload(const char* subdir = "");
 	std::string getSubdirFilePath(const char* fileName);
+	std::string effectiveInstallLocation() const;
 	std::string getInstallLocation();
 	void uninstall(std::shared_ptr<BOMStore> bom, const char* prefix);
 	static void removeDirectory(const char* dir);
