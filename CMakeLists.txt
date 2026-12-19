@@ -42,6 +42,20 @@ set(INSTALLER_ENGINE_SOURCES
 	src/pkg/Uninstaller.cpp
 )
 
+# The engine as a library, for PackageKit's install requests (on macOS the installer is a client of PackageKit,
+# so the PackageKit layer reaches the engine through this interface, not the other way round)
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+set(DYLIB_INSTALL_NAME "/usr/lib/libdarling-installer.dylib")
+add_darling_library(darling-installer SHARED
+	${INSTALLER_ENGINE_SOURCES}
+	src/engine/InstallerEngine.cpp
+)
+make_fat(darling-installer)
+target_link_libraries(darling-installer z lzma bz2 xml2 cxx CoreFoundation Foundation)
+install(TARGETS darling-installer DESTINATION libexec/darling/usr/lib)
+install(FILES src/engine/InstallerEngine.h DESTINATION libexec/darling/usr/include/darling-installer)
+
 add_darling_executable(installer
 	${INSTALLER_ENGINE_SOURCES}
 	src/main.cpp
