@@ -15,6 +15,8 @@ public:
 private:
 	lzma_stream m_strm = LZMA_STREAM_INIT;
 	uint64_t m_remainingRunLength = 0, m_lastFlags;
+	// Bytes left of a chunk that is stored as it is
+	uint64_t m_storedRemaining = 0;
 };
 
 #endif /* PBZXREADER_H */

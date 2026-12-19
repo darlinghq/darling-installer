@@ -51,6 +51,20 @@ int32_t PbzxReader::read(void* buf, int32_t count, uint64_t offset)
 	{
 		int status;
 		
+		if (m_storedRemaining)
+		{
+			// A chunk whose stored length equals its unpacked size is not compressed
+			int32_t rd = m_reader->read(m_strm.next_out, std::min<uint64_t>(m_strm.avail_out, m_storedRemaining), m_compressedOffset);
+			
+			if (rd <= 0)
+				throw std::runtime_error("Short read in PbzxReader");
+			m_compressedOffset += rd;
+			m_storedRemaining -= rd;
+			m_strm.next_out += rd;
+			m_strm.avail_out -= rd;
+			continue;
+		}
+		
 		if (!m_strm.avail_in)
 		{
 			if (!m_remainingRunLength)
@@ -72,6 +86,13 @@ int32_t PbzxReader::read(void* buf, int32_t count, uint64_t offset)
 					throw std::runtime_error("Short read in PbzxReader");
 				m_compressedOffset += sizeof(m_remainingRunLength);
 				m_remainingRunLength = be64toh(m_remainingRunLength);
+				
+				if (m_remainingRunLength == m_lastFlags && m_remainingRunLength != 0)
+				{
+					m_storedRemaining = m_remainingRunLength;
+					m_remainingRunLength = 0;
+					continue;
+				}
 			}
 			
 			int32_t rd = m_reader->read(m_buffer, std::min<uint32_t>(sizeof(m_buffer), m_remainingRunLength), m_compressedOffset);
