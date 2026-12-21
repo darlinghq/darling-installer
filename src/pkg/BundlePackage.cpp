@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 #include "BundlePackage.h"
+#include "CFStringUtil.h"
 #include "archive/FileReader.h"
 #include "archive/MemoryReader.h"
 #include <CoreFoundation/CoreFoundation.h>
@@ -54,11 +55,9 @@ static std::string stringValue(CFDictionaryRef dict, const char* key)
 	if (!value || CFGetTypeID(value) != CFStringGetTypeID())
 		return "";
 
-	CFIndex size = CFStringGetMaximumSizeForEncoding(CFStringGetLength((CFStringRef) value), kCFStringEncodingUTF8) + 1;
-	std::string str(size, '\0');
-	if (!CFStringGetCString((CFStringRef) value, &str[0], size, kCFStringEncodingUTF8))
+	std::string str;
+	if (!cfStringToUtf8((CFStringRef) value, str))
 		return "";
-	str.resize(strlen(str.c_str()));
 	return str;
 }
 

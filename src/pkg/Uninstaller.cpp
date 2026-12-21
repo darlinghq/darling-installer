@@ -26,6 +26,10 @@ Uninstaller::Uninstaller(std::shared_ptr<BOMStore> bom, const char* prefix)
 
 void Uninstaller::uninstall()
 {
+	// The BOM names are relative to the prefix; without one they would be taken from the root
+	if (m_prefix.empty())
+		throw std::runtime_error("The receipt has no InstallPrefixPath; refusing to remove files (pkgutil --forget discards it)");
+	
 	uninstall(BOMFilesBTree::kRootDirectory, m_prefix);
 }
 
