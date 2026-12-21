@@ -15,23 +15,26 @@ XARArchive::XARArchive(std::shared_ptr<Reader> reader)
 	: m_reader(reader), m_toc(nullptr)
 {
 	xar_header hdr;
-	std::unique_ptr<char[]> compressed, uncompressed;
 
-	m_reader->read(&hdr, sizeof(hdr), 0);
-	if (be(hdr.magic) != XAR_HEADER_MAGIC)
+	if (m_reader->read(&hdr, sizeof(hdr), 0) != sizeof(hdr) || be(hdr.magic) != XAR_HEADER_MAGIC)
 		throw std::runtime_error("Not a XAR file");
 
-	compressed.reset(new char[be(hdr.toc_length_compressed)]);
-	m_reader->read(compressed.get(), be(hdr.toc_length_compressed), be(hdr.size));
+	// Nothing is sized from the header before it is checked against the file
+	const uint64_t headerSize = be(hdr.size), length = m_reader->length();
+	const uint64_t tocLength = be(hdr.toc_length_compressed), xmlLength = be(hdr.toc_length_uncompressed);
+	if (headerSize < sizeof(hdr) || headerSize > length || tocLength > length - headerSize
+			|| tocLength > INT32_MAX || xmlLength > INT32_MAX)
+		throw std::runtime_error("Damaged XAR file: bad header or table of contents length");
 
-	uncompressed.reset(new char[be(hdr.toc_length_uncompressed)]);
-	decompressTOC(compressed.get(), be(hdr.toc_length_compressed),
-			uncompressed.get(), be(hdr.toc_length_uncompressed));
+	std::unique_ptr<char[]> compressed(new char[tocLength]);
+	if (m_reader->read(compressed.get(), tocLength, headerSize) != static_cast<int32_t>(tocLength))
+		throw std::runtime_error("Damaged XAR file: cannot read the table of contents");
 
+	const std::string xml = decompressTOC(compressed.get(), tocLength, xmlLength);
 	compressed.reset();
-	loadTOC(uncompressed.get(), be(hdr.toc_length_uncompressed));
-	
-	m_heapStart = be(hdr.size) + be(hdr.toc_length_compressed);
+	loadTOC(xml.data(), xml.size());
+
+	m_heapStart = headerSize + tocLength;
 }
 
 XARArchive::~XARArchive()
@@ -96,12 +99,12 @@ Reader* XARArchive::openFile(const std::string& path)
 	m_context->node = nullptr;
 
 	xpathObj = xmlXPathEvalExpression((const xmlChar*) xpath.c_str(), m_context);
+	std::unique_ptr<xmlXPathObject, void (*)(xmlXPathObjectPtr)> owner(xpathObj, xmlXPathFreeObject);
 	if (xpathObj->nodesetval)
 	{
 		retval = openFile(xpathObj->nodesetval);
 	}
 
-	xmlXPathFreeObject(xpathObj);
 	return retval;
 }
 
@@ -146,6 +149,15 @@ Reader* XARArchive::openFile(xmlNodeSetPtr nodes)
 	length = extractXMLNumber(m_context, "string(length)");
 	offset = extractXMLNumber(m_context, "string(offset)");
 	size = extractXMLNumber(m_context, "string(size)");
+
+	// The entry has to lie inside the heap, and data stored as it is has one length
+	const int64_t heapLength = m_reader->length() - m_heapStart;
+	if (offset < 0 || length < 0 || offset > heapLength || length > heapLength - offset
+			|| (xmlStrcmp(xpathObj->stringval, (const xmlChar*) "application/octet-stream") == 0 && length != size))
+	{
+		xmlXPathFreeObject(xpathObj);
+		throw std::runtime_error("Damaged XAR file: bad file entry");
+	}
 
 	retval = ArchivedFileReader::create((const char*) xpathObj->stringval, m_reader, length,
 			m_heapStart + offset, size);
@@ -231,32 +243,38 @@ bool XARArchive::fileMode(const std::string& path, unsigned& mode)
 	return found;
 }
 
-void XARArchive::decompressTOC(const char* in, size_t inLength, char* out, size_t outLength)
+// Grows with the data that is really there, not with the length the header claims
+std::string XARArchive::decompressTOC(const char* in, size_t inLength, size_t outLength)
 {
 	z_stream strm;
+	std::string out;
+	char chunk[4096];
 	int ret;
 	
 	memset(&strm, 0, sizeof(strm));
 
-	ret = inflateInit(&strm);
-	if (ret != Z_OK)
-		throw std::runtime_error("deflateInit failed");
+	if (inflateInit(&strm) != Z_OK)
+		throw std::runtime_error("inflateInit failed");
 
 	strm.next_in = (Bytef*) in;
 	strm.avail_in = inLength;
-	strm.next_out = (Bytef*) out;
-	strm.avail_out = outLength;
 
-	while (true)
+	// Any other status is final, including Z_NEED_DICT, which is positive
+	do
 	{
+		strm.next_out = (Bytef*) chunk;
+		strm.avail_out = sizeof(chunk);
 		ret = inflate(&strm, Z_NO_FLUSH);
-		if (ret < 0)
-			throw std::runtime_error("deflate error");
-		else if (ret == Z_STREAM_END)
-			break;
+		out.append(chunk, sizeof(chunk) - strm.avail_out);
 	}
+	while (ret == Z_OK && out.size() <= outLength);
 
 	inflateEnd(&strm);
+
+	if (ret != Z_STREAM_END || out.size() != outLength)
+		throw std::runtime_error("Damaged XAR file: cannot decompress the table of contents");
+
+	return out;
 }
 
 void XARArchive::loadTOC(const char* in, size_t inLength)

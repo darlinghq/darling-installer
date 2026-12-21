@@ -18,7 +18,7 @@ public:
 private:
 	std::string xpathForPath(const std::string& path);
 	Reader* openFile(xmlNodeSetPtr nodes);
-	static void decompressTOC(const char* in, size_t inLength, char* out, size_t outLength);
+	static std::string decompressTOC(const char* in, size_t inLength, size_t outLength);
 	static int64_t extractXMLNumber(xmlXPathContextPtr context, const char* query);
 	void loadTOC(const char* in, size_t inLength);
 private:
