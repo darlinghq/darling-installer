@@ -1204,7 +1204,6 @@ void Installer::extractPayload(const char* payloadFileName, std::string destinat
 	std::shared_ptr<Reader> cpioFile;
 	std::unique_ptr<CPIOArchive> cpio;
 	struct stat st;
-	size_t basePathLen;
 	
 	path = getSubdirFilePath(payloadFileName);
 	
@@ -1222,8 +1221,6 @@ void Installer::extractPayload(const char* payloadFileName, std::string destinat
 	
 	if (destinationDir[destinationDir.length()-1] != '/')
 		destinationDir += '/';
-	path = destinationDir;
-	basePathLen = destinationDir.length();
 	
 	while (cpio->next(name, st, cpioFile))
 	{
@@ -1232,10 +1229,15 @@ void Installer::extractPayload(const char* payloadFileName, std::string destinat
 		if (!isSafeArchivePath(name))
 			throw std::runtime_error("Refusing to install payload entry outside the destination: " + name);
 
-		path.resize(basePathLen);
-		path += name;
+		path = destinationDir + name;
 		
-		mkParentDirs(path.c_str(), st.st_mode & 0777);
+		// "dir/" and "dir/." name dir itself, which gets the entry's mode, not a parent's
+		while (S_ISDIR(st.st_mode) && ((path.length() > 1 && path.back() == '/')
+				|| (path.length() > 2 && path.compare(path.length() - 2, 2, "/.") == 0)))
+			path.pop_back();
+		
+		// Not the entry's mode: a file's would leave the directory without search permission
+		mkParentDirs(path.c_str(), 0755);
 
 		if (S_ISDIR(st.st_mode))
 		{
