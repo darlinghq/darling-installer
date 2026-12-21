@@ -1342,7 +1342,7 @@ void Installer::extractFile(std::shared_ptr<Reader> reader, const char* dest, co
 		int rd, wr;
 		int32_t toread;
 
-		toread = std::min<int32_t>(4096, length-done);
+		toread = std::min<uint64_t>(4096, length-done);
 		rd = reader->read(buf.get(), toread, done);
 
 		if (rd != toread)
