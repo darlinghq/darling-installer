@@ -31,7 +31,6 @@ void GzipReader::readHeader(std::shared_ptr<Reader> reader)
 {
 	gzip_header hdr;
 	// uint16_t extraLen;
-	uint32_t uncompressedLength;
 	// uint32_t inputPos;
 
 	if (reader->read(&hdr, sizeof(hdr), 0) != sizeof(hdr))
@@ -60,11 +59,9 @@ void GzipReader::readHeader(std::shared_ptr<Reader> reader)
 		inputPos += 2;
 	*/
 	
-	if (reader->read(&uncompressedLength, 4, reader->length()-4) != 4)
-		throw std::runtime_error("Read error");
-	uncompressedLength = le32toh(uncompressedLength);
-
-	m_reader.reset(new ArchivedFileReader_Deflate(reader, uncompressedLength, true));
+	// The length is not known up front: ISIZE (RFC 1952) is that of the last member
+	// only, modulo 4 GiB. The data ends where inflate says it does.
+	m_reader.reset(new ArchivedFileReader_Deflate(reader, INT64_MAX, true));
 }
 
 void GzipReader::skipString(std::shared_ptr<Reader> reader, uint32_t& inputPos)
@@ -84,8 +81,21 @@ int32_t GzipReader::read(void* buf, int32_t count, uint64_t offset)
 	return m_reader->read(buf, count, offset);
 }
 
+// Costs a pass over the whole stream; reading does not need it
 uint64_t GzipReader::length()
 {
-	return m_reader->length();
+	if (m_length < 0)
+	{
+		char buffer[4096];
+		uint64_t end = 0;
+		int32_t rd;
+
+		while ((rd = m_reader->read(buffer, sizeof(buffer), end)) > 0)
+			end += rd;
+		if (rd < 0)
+			throw std::runtime_error("Read error");
+		m_length = end;
+	}
+	return m_length;
 }
 

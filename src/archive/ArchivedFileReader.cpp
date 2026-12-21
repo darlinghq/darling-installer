@@ -93,7 +93,7 @@ Reader* ArchivedFileReader::create(const char* mimeType, std::shared_ptr<Reader>
 }
 
 ArchivedFileReader_Deflate::ArchivedFileReader_Deflate(std::shared_ptr<Reader> reader, int64_t size, bool gzip)
-	: SeekableArchivedFileReader(reader, size)
+	: SeekableArchivedFileReader(reader, size), m_gzip(gzip)
 {
 	memset(&m_strm, 0, sizeof(m_strm));
 	
@@ -142,12 +142,39 @@ int32_t ArchivedFileReader_Deflate::readNext(void* buf, int32_t count)
 			throw std::runtime_error("inflate error");
 		else if (status == Z_STREAM_END)
 		{
+			if (m_gzip && nextMemberFollows())
+			{
+				// keeps the input that is already buffered
+				if (inflateReset(&m_strm) != Z_OK)
+					throw std::runtime_error("Cannot reset gzip decoder");
+				continue;
+			}
 			m_finished = true;
 			break;
 		}
 	}
 
 	return count - m_strm.avail_out;
+}
+
+// A gzip file is a series of members (RFC 1952, 2.2). Bytes after a member that do
+// not start another one are ignored, as gzip(1) does. Never reads backwards, which
+// would replay a compressed reader underneath.
+bool ArchivedFileReader_Deflate::nextMemberFollows()
+{
+	if (m_strm.avail_in < 2)
+	{
+		if (m_strm.avail_in)
+			m_buffer[0] = *m_strm.next_in;
+		const int32_t rd = m_reader->read(m_buffer + m_strm.avail_in, sizeof(m_buffer) - m_strm.avail_in,
+				m_compressedOffset);
+		if (rd < 0)
+			throw std::runtime_error("Cannot read compressed archive entry");
+		m_compressedOffset += rd;
+		m_strm.next_in = (Bytef*) m_buffer;
+		m_strm.avail_in += rd;
+	}
+	return m_strm.avail_in >= 2 && m_strm.next_in[0] == 0x1f && m_strm.next_in[1] == 0x8b;
 }
 
 ArchivedFileReader_Bzip2::ArchivedFileReader_Bzip2(std::shared_ptr<Reader> reader, int64_t size)

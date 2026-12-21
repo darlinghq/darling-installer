@@ -18,6 +18,7 @@ private:
 	void skipString(std::shared_ptr<Reader> reader, uint32_t& inputPos);
 private:
 	std::shared_ptr<Reader> m_reader;
+	int64_t m_length = -1;
 };
 
 #endif

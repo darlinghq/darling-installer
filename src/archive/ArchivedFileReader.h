@@ -38,7 +38,9 @@ public:
 private:
 	void restartDecoder() override;
 	int32_t readNext(void* buf, int32_t count) override;
+	bool nextMemberFollows();
 	z_stream m_strm;
+	const bool m_gzip;
 };
 
 #endif
