@@ -3,6 +3,7 @@
 #include "SubReader.h"
 #include <cstring>
 #include <memory>
+#include <stdexcept>
 
 CPIOArchive::CPIOArchive(std::shared_ptr<Reader> reader)
 	: m_reader(reader), m_offset(0)
@@ -13,14 +14,23 @@ CPIOArchive::~CPIOArchive()
 {
 }
 
-static int fromoct(char (&value)[6])
+static void fail(const char* what)
 {
-	return std::stoi(std::string(value, 6), nullptr, 8);
+	throw std::runtime_error(std::string("Damaged or unsupported cpio archive: ") + what);
 }
 
-static long long fromoct(char (&value)[11])
+// Header fields are fixed-width, zero-filled octal numbers
+template <size_t N> static uint64_t fromoct(const char (&value)[N])
 {
-	return std::stol(std::string(value, 11), nullptr, 8);
+	uint64_t result = 0;
+
+	for (char c : value)
+	{
+		if (c < '0' || c > '7')
+			fail("non-octal header field");
+		result = result * 8 + (c - '0');
+	}
+	return result;
 }
 
 bool CPIOArchive::next(std::string& name, struct stat& st, std::shared_ptr<Reader>& reader)
@@ -29,10 +39,11 @@ bool CPIOArchive::next(std::string& name, struct stat& st, std::shared_ptr<Reade
 	std::unique_ptr<char[]> filename;
 	int fnlen;
 
+	// Only the trailer ends an archive; anything else that stops it is an error
 	if (m_reader->read(&hdr, sizeof(hdr), m_offset) != sizeof(hdr))
-		return false;
+		fail("it ends before the trailer");
 	if (memcmp(hdr.c_magic, CPIO_ODC_MAGIC, 6) != 0)
-		return false;
+		fail("bad header magic");
 
 	memset(&st, 0, sizeof(st));
 
@@ -47,14 +58,16 @@ bool CPIOArchive::next(std::string& name, struct stat& st, std::shared_ptr<Reade
 	st.st_size = fromoct(hdr.c_filesize);
 
 	fnlen = fromoct(hdr.c_namesize);
+	if (fnlen == 0)
+		fail("empty name");
 	filename.reset(new char[fnlen]);
 
 	m_offset += sizeof(hdr);
 
 	if (m_reader->read(filename.get(), fnlen, m_offset) != fnlen)
-		return false;
+		fail("truncated name");
 	if (filename[fnlen-1] != 0)
-		return false;
+		fail("unterminated name");
 
 	if (strcmp(filename.get(), "TRAILER!!!") == 0)
 		return false;
