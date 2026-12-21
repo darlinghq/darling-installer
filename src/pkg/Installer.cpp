@@ -1419,6 +1419,9 @@ int Installer::installPayload(const char* subdir)
 	// Before this package's scripts, not only when its receipt is first looked up
 	if (!ReceiptsDb::isValidIdentifier(identifier))
 		throw std::runtime_error("Invalid package identifier: " + identifier);
+	// Also the receipt's prefix, which uninstalling removes files under
+	if (!isSafeArchivePath(m_installLocation))
+		throw std::runtime_error("Refusing an install location outside the target: " + m_installLocation);
 	
 	info("Installing package " + identifier + " version " + m_pkgInfo->version()
 			+ " (" + std::to_string(m_pkgInfo->installKBytes()) + " KB)");
