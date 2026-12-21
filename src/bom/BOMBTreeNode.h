@@ -99,6 +99,13 @@ public:
 			return *this;
 		}
 
+		// Part of the random access contract; libstdc++ needs it, so the host tests do
+		RecordIterator& operator--()
+		{
+			m_index--;
+			return *this;
+		}
+
 		difference_type operator-(const RecordIterator& that)
 		{
 			return m_index - that.m_index;
