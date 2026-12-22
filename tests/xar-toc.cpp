@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <sys/resource.h>
 #include <zlib.h>
 
 #include "MemoryReader.h"
@@ -64,12 +65,19 @@ static std::string entry(const std::string& length, const std::string& offset, c
 	return xar(body.size(), changed.size(), body);
 }
 
+// Claims to be far longer than the data it holds
+struct LongReader : public MemoryReader
+{
+	using MemoryReader::MemoryReader;
+	uint64_t length() override { return 1ull << 40; }
+};
+
 // The contents of a.txt, or "error: ..." if the archive is rejected
-static std::string open(const std::string& archive)
+static std::string open(std::shared_ptr<Reader> archive)
 {
 	try
 	{
-		XARArchive x(std::make_shared<MemoryReader>(archive));
+		XARArchive x(archive);
 		std::unique_ptr<Reader> file(x.openFile("a.txt"));
 		char data[5];
 		if (!file || file->read(data, 5, 0) != 5)
@@ -92,6 +100,11 @@ static void check(const char* label, const std::string& got, bool ok)
 	failures += !ok;
 }
 
+static std::string open(const std::string& archive)
+{
+	return open(std::make_shared<MemoryReader>(archive));
+}
+
 static void accepts(const char* label, const std::string& archive)
 {
 	const std::string got = open(archive);
@@ -104,12 +117,75 @@ static void rejects(const char* label, const std::string& archive)
 	check(label, got, got.compare(0, 7, "error: ") == 0);
 }
 
+// for checks that a later error would also satisfy
+static void rejectsAs(const char* label, const std::string& archive, const std::string& reason)
+{
+	const std::string got = open(archive);
+	check(label, got, got == "error: " + reason);
+}
+
+// A zlib stream of `size` zero bytes, built without holding them
+static std::string deflatedZeros(size_t size)
+{
+	z_stream stream{};
+	if (deflateInit(&stream, 9) != Z_OK)
+		std::abort();
+	std::string result, zeros(1 << 16, '\0'), out(1 << 16, '\0');
+	int status = Z_OK;
+	while (status != Z_STREAM_END)
+	{
+		if (!stream.avail_in && size)
+		{
+			stream.next_in = reinterpret_cast<Bytef*>(&zeros[0]);
+			stream.avail_in = size < zeros.size() ? size : zeros.size();
+			size -= stream.avail_in;
+		}
+		stream.next_out = reinterpret_cast<Bytef*>(&out[0]);
+		stream.avail_out = out.size();
+		status = deflate(&stream, size ? Z_NO_FLUSH : Z_FINISH);
+		result.append(out, 0, out.size() - stream.avail_out);
+	}
+	deflateEnd(&stream);
+	return result;
+}
+
+static long peakKilobytes()
+{
+	rusage usage;
+	getrusage(RUSAGE_SELF, &usage);
+#ifdef __APPLE__
+	return usage.ru_maxrss / 1024; // bytes there
+#else
+	return usage.ru_maxrss;
+#endif
+}
+
 int main(int argc, char** argv)
 {
 	const uint64_t c = packed.size(), u = toc.size();
 
 	accepts("valid", xar(c, u));
 	accepts("longer header", xar(c, u, packed, 64));
+
+	const std::string lengths = "Damaged XAR file: bad header or table of contents length";
+	rejectsAs("header one byte short", xar(c, u, packed, 27), lengths);
+	rejectsAs("header longer than the file", xar(c, u).replace(4, 2, number(65535, 2)), lengths);
+	rejectsAs("table of contents longer than the file", xar(c + 6, u), lengths);
+	rejectsAs("uncompressed length over INT32_MAX", xar(c, 1ull << 31), lengths);
+	const std::string huge = open(std::make_shared<LongReader>(xar(1ull << 31, u)));
+	check("compressed length over INT32_MAX", huge, huge == "error: " + lengths);
+	rejectsAs("header cut short", xar(c, u).substr(0, 20), "Not a XAR file");
+	rejectsAs("magic alone", "xar!", "Not a XAR file");
+
+	// inflating has to stop soon after the declared length
+	{
+		const std::string bomb = deflatedZeros(256 << 20);
+		const std::string archive = xar(bomb.size(), 100, bomb);
+		const long before = peakKilobytes();
+		rejects("table of contents longer than declared", archive);
+		const long grown = peakKilobytes() - before;
+		check("memory follows the declared length", std::to_string(grown) + " kB more", grown < 64 * 1024);
+	}
 
 	rejects("compressed length past the end", xar(c + 6, u));
 	rejects("compressed length 3 GB", xar(3000000000ull, u));
