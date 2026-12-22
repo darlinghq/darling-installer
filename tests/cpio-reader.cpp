@@ -66,6 +66,13 @@ static void rejects(const char* label, const std::string& archive)
 	check(label, got, got.compare(0, 7, "error: ") == 0);
 }
 
+// for checks that another error would also satisfy
+static void rejectsAs(const char* label, const std::string& archive, const std::string& reason)
+{
+	const std::string got = list(archive);
+	check(label, got, got.find(reason) != std::string::npos);
+}
+
 // header field offsets
 static std::string patch(std::string archive, size_t at, const std::string& text)
 {
@@ -76,7 +83,7 @@ int main(int argc, char** argv)
 {
 	const std::string a = entry("a", "alpha"), b = entry("b", "bravo");
 	const std::string end = entry("TRAILER!!!", "", 0);
-	const size_t namesize = 59, filesize = 65, header = 76;
+	const size_t mtime = 48, namesize = 59, filesize = 65, header = 76;
 
 	check("valid", list(a + b + end), list(a + b + end) == "a b ");
 	check("padding after the trailer", list(a + end + std::string(400, '\0')), list(a + end + std::string(400, '\0')) == "a ");
@@ -90,7 +97,7 @@ int main(int argc, char** argv)
 	rejects("cut in the trailer", a + end.substr(0, end.size() - 2));
 	rejects("bad magic", a + patch(b, 0, "0707XX") + end);
 	rejects("newc magic", patch(a, 0, "070701") + end);
-	rejects("name size 0", patch(a, namesize, "000000") + end);
+	rejectsAs("name size 0", patch(a, namesize, "000000") + end, "empty name");
 	rejects("name size past the end", patch(a, namesize, "777777") + end);
 	rejects("name size without NUL", patch(a, namesize, "000001") + end);
 	rejects("negative file size", patch(a, filesize, "-0000000115") + end);
@@ -98,6 +105,9 @@ int main(int argc, char** argv)
 	rejects("non-octal file size", patch(a, filesize, "0000000000z") + end);
 	rejects("decimal digit", patch(a, filesize, "00000000009") + end);
 	rejects("no digits", patch(a, filesize, "           ") + end);
+	// nothing else depends on the modification time, so only the digit check can object
+	rejectsAs("digit 8", patch(a, mtime, "00000000008") + end, "non-octal");
+	rejectsAs("digit 9", patch(a, mtime, "00000000009") + end, "non-octal");
 
 	for (int i = 1; i < argc; i++)
 	{
