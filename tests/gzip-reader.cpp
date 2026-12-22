@@ -135,11 +135,13 @@ try
 	reads("empty member in between", one + member("") + two, text + "second member\n");
 	// the next member's magic in every position around the end of a 4096-byte input buffer
 	bool straddle = true;
-	for (size_t size = 4050; size <= 4100; size++)
-	{
-		const std::string first(size, 'x');
-		straddle = straddle && readAll(member(first, 0) + two) == first + "second member\n";
-	}
+	// the first fill and the second
+	for (size_t end : {4096, 8192})
+		for (size_t size = end - 46; size <= end + 8; size++)
+		{
+			const std::string first(size, 'x');
+			straddle = straddle && readAll(member(first, 0) + two) == first + "second member\n";
+		}
 	check("members around a buffer boundary", straddle);
 	reads("zero padding after the last member", one + std::string(512, '\0'), text);
 	reads("other bytes after the last member", one + "trailing bytes", text);
