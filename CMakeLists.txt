@@ -71,8 +71,9 @@ install(TARGETS installer RUNTIME DESTINATION libexec/darling/usr/bin)
 set(BINARY_PACKAGING_MODE ON)
 InstallSymlink(installer libexec/darling/usr/bin/uninstaller)
 InstallSymlink(installer libexec/darling/usr/bin/pkgutil)
-# installer(8) lives in /usr/sbin on macOS
+# installer(8) and pkgutil(1) live in /usr/sbin on macOS
 InstallSymlink(../bin/installer libexec/darling/usr/sbin/installer)
+InstallSymlink(../bin/pkgutil libexec/darling/usr/sbin/pkgutil)
 
 install(FILES installer.8 DESTINATION libexec/darling/usr/share/man/man8)
 
