@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include "archive/FileReader.h"
+#include "CFStringUtil.h"
 
 static std::string cfstring2stdstring(CFStringRef str);
 static CFStringRef string2cfstring(const char* str);
@@ -49,6 +50,7 @@ bool ReceiptsDb::getInstalledPackageInfo(const char* identifier, ReceiptsDb::Ins
 	if (plist == nullptr)
 		throw std::runtime_error("Failed to parse plist in getInstalledPackageInfo()");
 	
+	std::unique_ptr<const void, decltype(&CFRelease)> plistOwner(plist, CFRelease);
 	info.identifier = cfstring2stdstring((CFStringRef) CFDictionaryGetValue(plist, CFSTR("PackageIdentifier")));
 	info.version = cfstring2stdstring((CFStringRef) CFDictionaryGetValue(plist, CFSTR("PackageVersion")));
 	info.prefixPath = cfstring2stdstring((CFStringRef) CFDictionaryGetValue(plist, CFSTR("InstallPrefixPath")));
@@ -58,7 +60,6 @@ bool ReceiptsDb::getInstalledPackageInfo(const char* identifier, ReceiptsDb::Ins
 	date = (CFDateRef) CFDictionaryGetValue(plist, CFSTR("InstallDate"));
 	info.installDate = CFDateGetAbsoluteTime(date);
 	
-	CFRelease(plist);
 	return true;
 }
 
@@ -113,26 +114,16 @@ std::shared_ptr<BOMStore> ReceiptsDb::getInstalledPackageBOM(const char* identif
 	return store;
 }
 
+// A missing value reads as empty. One that cannot be converted must not: an empty
+// prefix would make uninstall remove the BOM names from the root.
 static std::string cfstring2stdstring(CFStringRef str)
 {
-	const char* cstr;
-	std::unique_ptr<char[]> buffer;
-	CFIndex maxLen;
+	std::string result;
 	
-	if (str == nullptr)
-		return std::string();
+	if (str != nullptr && !cfStringToUtf8(str, result))
+		throw std::runtime_error("Receipt holds a string that is not valid Unicode");
 	
-	cstr = CFStringGetCStringPtr(str, kCFStringEncodingUTF8);
-	if (cstr != nullptr)
-		return cstr;
-	
-	maxLen = CFStringGetMaximumSizeForEncoding(CFStringGetLength(str), kCFStringEncodingUTF8);
-	buffer.reset(new char[maxLen]);
-	
-	if (CFStringGetCString(str, buffer.get(), maxLen, kCFStringEncodingUTF8))
-		return std::string(buffer.get(), CFStringGetLength(str));
-	else
-		return std::string();
+	return result;
 }
 
 static void mkdirs(const char* dir)
