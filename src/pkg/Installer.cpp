@@ -196,7 +196,8 @@ std::vector<ChoiceScript::ChoiceState> Installer::choiceStates()
 				continue;
 			state.packages.push_back({ pkgId, ref.version });
 			
-			if (!ReceiptsDb::getInstalledPackageInfo(pkgId.c_str(), installed))
+			// An id that cannot name a receipt is simply not installed
+			if (!ReceiptsDb::isValidIdentifier(pkgId) || !ReceiptsDb::getInstalledPackageInfo(pkgId.c_str(), installed))
 				notInstalled++;
 			else
 			{
@@ -1415,6 +1416,12 @@ int Installer::installPayload(const char* subdir)
 	m_pkgInfo = loadPackageInfo();
 	identifier = m_pkgInfo->identifier();
 	m_installLocation = effectiveInstallLocation();
+	// Before this package's scripts, not only when its receipt is first looked up
+	if (!ReceiptsDb::isValidIdentifier(identifier))
+		throw std::runtime_error("Invalid package identifier: " + identifier);
+	// Also the receipt's prefix, which uninstalling removes files under
+	if (!isSafeArchivePath(m_installLocation))
+		throw std::runtime_error("Refusing an install location outside the target: " + m_installLocation);
 	
 	info("Installing package " + identifier + " version " + m_pkgInfo->version()
 			+ " (" + std::to_string(m_pkgInfo->installKBytes()) + " KB)");

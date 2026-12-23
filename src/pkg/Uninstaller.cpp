@@ -42,9 +42,18 @@ void Uninstaller::uninstall(uint32_t parentID, std::string path)
 	
 	for (const std::pair<uint32_t, BOMPathElement>& file : files)
 	{
+		const std::string& name = file.second.name();
+		
+		// A name that is not one path component would leave the install prefix
+		if (name == ".." || name.find('/') != std::string::npos)
+		{
+			std::cerr << "Warning: skipping invalid name in BOM: " << name << std::endl;
+			continue;
+		}
+		
 		path.resize(pathLen);
 		path += '/';
-		path += file.second.name();
+		path += name;
 		
 		if (file.second.type() == kBOMFileTypeDirectory)
 		{

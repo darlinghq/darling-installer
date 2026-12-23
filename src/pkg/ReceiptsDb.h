@@ -15,6 +15,10 @@ namespace ReceiptsDb
 		std::string packageFileName, installProcessName;
 	};
 	
+	// An identifier names files in the receipts directory. pkgbuild(1) documents no
+	// character set, so only what would make it a path is refused.
+	bool isValidIdentifier(const std::string& identifier);
+	
 	bool getInstalledPackageInfo(const char* identifier, InstalledPackageInfo& info);
 	bool getInstalledPackageInfo(const char* identifier, std::string& plist);
 	std::shared_ptr<BOMStore> getInstalledPackageBOM(const char* identifier);

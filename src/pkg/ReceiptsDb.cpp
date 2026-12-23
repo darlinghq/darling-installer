@@ -233,12 +233,20 @@ std::string getReceiptsPath(const char* identifier, const char* ext)
 {
 	std::string path;
 	
+	if (!ReceiptsDb::isValidIdentifier(identifier))
+		throw std::runtime_error(std::string("Invalid package identifier: ") + identifier);
+	
 	path = RECEIPTS_DIR;
 	path += '/';
 	path += identifier;
 	path += ext;
 	
 	return path;
+}
+
+bool ReceiptsDb::isValidIdentifier(const std::string& identifier)
+{
+	return identifier.find('/') == std::string::npos;
 }
 
 std::string ReceiptsDb::getInstalledPackageBOMPath(const char* identifier)
