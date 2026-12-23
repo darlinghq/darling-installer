@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Writes a minimal bundle-format package (odc cpio payload plus BOM) for the host tests.
 
-make-bundle.py OUT.pkg IDENTIFIER INSTALL_LOCATION [--file PATH]... [--bom PATH]...
+make-bundle.py OUT.pkg IDENTIFIER INSTALL_LOCATION [--file PATH]... [--dir MODE:PATH]... [--link PATH:TARGET]...
+               [--bom PATH]...
 
 --file adds a payload file (mode 0644) without entries for its parent directories.
+--dir adds a payload directory entry with an octal mode.
+--link adds a payload symlink.
 --bom adds a BOM entry as a ':'-separated chain of names; a trailing ':' marks a directory.
 """
 import gzip
@@ -58,6 +61,12 @@ def main():
     for option, value in zip(args[::2], args[1::2]):
         if option == "--file":
             files.append((value, 0o100644, b"payload\n"))
+        elif option == "--dir":
+            mode, path = value.split(":", 1)
+            files.append((path, 0o40000 | int(mode, 8), b""))
+        elif option == "--link":
+            path, target = value.split(":", 1)
+            files.append((path, 0o120755, target.encode()))
         elif option == "--bom":
             parts = value.rstrip(":").split(":")
             for depth in range(1, len(parts) + 1):
