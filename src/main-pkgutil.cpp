@@ -39,6 +39,7 @@ int main_pkgutil(int argc, char** argv)
 		{ "forget", required_argument, 0, 0},
 		{ "pkg-info", required_argument, 0, 0},
 		{ "pkg-info-plist", required_argument, 0, 0},
+		{ "verbose", no_argument, 0, 'v'},
 		{ nullptr, 0, 0, 0}
 	};
 	if (argc < 2)
@@ -50,8 +51,10 @@ int main_pkgutil(int argc, char** argv)
 		{
 			int c, option_index;
 
-			c = getopt_long_only(argc, argv, "", pkgutil_options, &option_index);
+			c = getopt_long_only(argc, argv, "v", pkgutil_options, &option_index);
 
+			if (c == 'v') // the extra context it asks for is not printed yet
+				continue;
 			if (c != 0)
 				break;
 
@@ -169,6 +172,7 @@ void showHelp()
 			"\t--volume path          Perform operations on specified volume ('/' by default).\n"
 			"\t--only-files           List only files (use with --files command).\n"
 			"\t--only-dirs            List only directories (use with --files command).\n"
+			"\t--verbose, -v          Accepted for compatibility; has no effect yet.\n"
 			"\n";
 	std::cerr << "COMMANDS:\n"
 			"\t--packages, --pkgs     List all installed package IDs.\n"
