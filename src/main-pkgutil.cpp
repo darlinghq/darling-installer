@@ -252,10 +252,14 @@ void listFiles(const char* packageId, ListMode mode)
 	ReceiptsDb::InstalledPackageInfo installedPackageInfo;
 	std::shared_ptr<BOMFilesBTree> tree;
 	
-	if (!ReceiptsDb::getInstalledPackageInfo(packageId, installedPackageInfo))
-		throw std::runtime_error("No such package is installed");
+	std::shared_ptr<BOMStore> bom;
 	
-	tree = ReceiptsDb::getInstalledPackageBOM(packageId)->getFilesTree();
+	if (ReceiptsDb::getInstalledPackageInfo(packageId, installedPackageInfo))
+		bom = ReceiptsDb::getInstalledPackageBOM(packageId);
+	if (!bom)
+		throw std::runtime_error(std::string("No receipt for '") + packageId + "' found at '/'.");
+	
+	tree = bom->getFilesTree();
 	
 	// Remove / at end to avoid double /
 	if (!installedPackageInfo.prefixPath.empty() && installedPackageInfo.prefixPath[installedPackageInfo.prefixPath.length()-1] == '/')
