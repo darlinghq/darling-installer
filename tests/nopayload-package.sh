@@ -100,6 +100,8 @@ build_package scripts "$prefix.scripts" 1 scripts
 install_package scripts
 no_receipt "$prefix.scripts" --files
 no_receipt "$prefix.scripts" --only-files --files
+no_receipt "$prefix.scripts" --pkg-info
+no_receipt "$prefix.scripts" --pkg-info-plist
 
 # ... and one that upgrades an installed package removes its files but keeps its receipt
 build_package v1 "$prefix.upgrade" 1 payload

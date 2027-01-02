@@ -247,6 +247,12 @@ static void listFiles(std::shared_ptr<BOMFilesBTree> tree, std::string path, Lis
 	}
 }
 
+// The words macOS uses, for --files and the --pkg-info commands alike
+static void throwNoReceipt(const char* packageId)
+{
+	throw std::runtime_error(std::string("No receipt for '") + packageId + "' found at '/'.");
+}
+
 void listFiles(const char* packageId, ListMode mode)
 {
 	ReceiptsDb::InstalledPackageInfo installedPackageInfo;
@@ -257,7 +263,7 @@ void listFiles(const char* packageId, ListMode mode)
 	if (ReceiptsDb::getInstalledPackageInfo(packageId, installedPackageInfo))
 		bom = ReceiptsDb::getInstalledPackageBOM(packageId);
 	if (!bom)
-		throw std::runtime_error(std::string("No receipt for '") + packageId + "' found at '/'.");
+		throwNoReceipt(packageId);
 	
 	tree = bom->getFilesTree();
 	
@@ -275,7 +281,7 @@ void showPackageInfo(const char* packageId, bool plist)
 		ReceiptsDb::InstalledPackageInfo installedPackageInfo;
 
 		if (!ReceiptsDb::getInstalledPackageInfo(packageId, installedPackageInfo))
-			throw std::runtime_error("No such package is installed");
+			throwNoReceipt(packageId);
 
 		std::cout << "package-id: " << installedPackageInfo.identifier << std::endl;
 		std::cout << "version: " << installedPackageInfo.version << std::endl;
@@ -288,7 +294,7 @@ void showPackageInfo(const char* packageId, bool plist)
 		std::string plist;
 		
 		if (!ReceiptsDb::getInstalledPackageInfo(packageId, plist))
-			throw std::runtime_error("No such package is installed");
+			throwNoReceipt(packageId);
 		
 		std::cout << plist;
 	}
