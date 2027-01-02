@@ -1565,6 +1565,15 @@ int Installer::installPayload(const char* subdir)
 
 	phase("Finishing the installation...", 90);
 	
+	// QUIRK: a flat package without a payload leaves no receipt, and an existing one stays as it is.
+	// Not documented. Evidence: black-box observation on macOS 15.8.3 (tier 2).
+	// Test: tests/nopayload-package.sh
+	if (!m_bundle && !m_archive->containsFile(getSubdirFilePath("Payload")) && !m_archive->containsFile(getSubdirFilePath("Bom")))
+	{
+		phase("The software was successfully installed.", 100);
+		return 0;
+	}
+
 	// Write a plist about installed package
 	installedPackageInfo.identifier = identifier;
 	installedPackageInfo.installDate = CFAbsoluteTimeGetCurrent();
