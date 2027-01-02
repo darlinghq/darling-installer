@@ -39,8 +39,16 @@ bool PbzxReader::isPbzx(std::shared_ptr<Reader> reader)
 
 int32_t PbzxReader::read(void* buf, int32_t count, uint64_t offset)
 {
-	if (offset != m_lastReadEnd)
+	// Only forwards: what is skipped, such as the files of a payload that is listed, is decoded all the same
+	if (offset < static_cast<uint64_t>(m_lastReadEnd))
 		return -1;
+	while (static_cast<uint64_t>(m_lastReadEnd) < offset)
+	{
+		char discarded[4096];
+		const int32_t skipped = read(discarded, std::min<uint64_t>(sizeof(discarded), offset - m_lastReadEnd), m_lastReadEnd);
+		if (skipped <= 0)
+			return skipped;
+	}
 	
 	uint32_t done = 0;
 
@@ -71,9 +79,7 @@ int32_t PbzxReader::read(void* buf, int32_t count, uint64_t offset)
 			{
 				// read the next run's header
 				
-				if (!(m_lastFlags & (1 << 24)))
-					break; // EOF
-				
+				// The number at the start is the size of the chunks, 16 MB unless a writer chose another one
 				if (m_compressedOffset == m_reader->length())
 					break; // EOF
 				
@@ -97,6 +103,8 @@ int32_t PbzxReader::read(void* buf, int32_t count, uint64_t offset)
 			
 			int32_t rd = m_reader->read(m_buffer, std::min<uint32_t>(sizeof(m_buffer), m_remainingRunLength), m_compressedOffset);
 			
+			if (rd <= 0)
+				throw std::runtime_error("Short read in PbzxReader");
 			m_compressedOffset += rd;
 			m_remainingRunLength -= rd;
 			
