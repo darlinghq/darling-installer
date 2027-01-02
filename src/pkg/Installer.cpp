@@ -12,6 +12,9 @@
 #include <errno.h>
 #include <unistd.h>
 #include <cstdlib>
+#ifdef __APPLE__ // not in the host test build
+#include <copyfile.h>
+#endif
 #include "archive/XARArchive.h"
 #include "archive/FileReader.h"
 #include "archive/GzipReader.h"
@@ -1199,6 +1202,26 @@ void Installer::mkParentDirs(const char *fileName, mode_t mode)
 	free(path);
 }
 
+namespace
+{
+	// A "._name" payload member: AppleDouble data, the extended attributes, Finder info, resource fork and ACL
+	// of "name". It is extracted under a temporary name and unpacked onto "name" once the whole archive is read.
+	struct AppleDoubleMember
+	{
+		std::string extracted, path, target;
+	};
+
+	struct AppleDoubleMembers : std::vector<AppleDoubleMember>
+	{
+		// Nothing is left behind if the payload turns out to be damaged
+		~AppleDoubleMembers()
+		{
+			for (const AppleDoubleMember& member : *this)
+				::unlink(member.extracted.c_str());
+		}
+	};
+}
+
 void Installer::extractPayload(const char* payloadFileName, std::string destinationDir)
 {
 	std::string path, name;
@@ -1220,6 +1243,9 @@ void Installer::extractPayload(const char* payloadFileName, std::string destinat
 	
 	cpio.reset(new CPIOArchive(cpioFile));
 	
+	AppleDoubleMembers appleDouble;
+	std::set<std::string> attributeTargets; // the files and directories this archive holds
+	
 	if (destinationDir[destinationDir.length()-1] != '/')
 		destinationDir += '/';
 	
@@ -1239,6 +1265,25 @@ void Installer::extractPayload(const char* payloadFileName, std::string destinat
 		
 		// Not the entry's mode: a file's would leave the directory without search permission
 		mkParentDirs(path.c_str(), 0755);
+
+#ifdef __APPLE__
+		const size_t base = path.rfind('/') + 1;
+		if (S_ISREG(st.st_mode) && path.length() > base + 2 && path.compare(base, 2, "._") == 0)
+		{
+			std::string temporary = path.substr(0, base) + ".appledouble.XXXXXX";
+			int fd = ::mkstemp(&temporary[0]);
+
+			if (fd == -1)
+				throw std::runtime_error("Cannot create a temporary file for " + path + ": " + strerror(errno));
+			::close(fd);
+			appleDouble.push_back({ temporary, path, path.substr(0, base) + path.substr(base + 2) });
+			extractFile(cpioFile, temporary.c_str(), &st);
+			continue;
+		}
+#endif
+		// A symbolic link gets no attributes, neither itself nor what it points to
+		if (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode))
+			attributeTargets.insert(path);
 
 		if (S_ISDIR(st.st_mode))
 		{
@@ -1283,6 +1328,24 @@ void Installer::extractPayload(const char* payloadFileName, std::string destinat
 			applyMtime(path.c_str(), st, 0);
 		}
 	}
+
+#ifdef __APPLE__
+	for (const AppleDoubleMember& member : appleDouble)
+	{
+		// QUIRK: a "._name" member without a "name" in the same archive is not installed, and one that cannot be
+		// unpacked is installed as "._name__". Observed black-box on macOS 26.7.3 with our own packages
+		// (pkgutil --expand-full and ditto -x agree). Test: tests/appledouble.sh
+		if (!attributeTargets.count(member.target))
+			continue;
+		if (::copyfile(member.extracted.c_str(), member.target.c_str(), nullptr,
+				COPYFILE_UNPACK | COPYFILE_XATTR | COPYFILE_ACL | COPYFILE_NOFOLLOW) != 0)
+		{
+			warn("cannot unpack " + member.path + ": " + strerror(errno));
+			if (::rename(member.extracted.c_str(), (member.path + "__").c_str()) != 0)
+				throw std::runtime_error("Cannot create " + member.path + "__: " + strerror(errno));
+		}
+	}
+#endif
 }
 
 bool Installer::isSafeArchivePath(const std::string& name)
