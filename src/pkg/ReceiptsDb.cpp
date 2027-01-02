@@ -18,9 +18,9 @@
 static std::string cfstring2stdstring(CFStringRef str);
 static CFStringRef string2cfstring(const char* str);
 static void mkdirs(const char* dir);
-static std::string getReceiptsPath(const char* identifier, const char* ext);
+static std::string getReceiptsPath(const char* identifier, const char* ext, const std::string& volume = "/");
 
-bool ReceiptsDb::getInstalledPackageInfo(const char* identifier, ReceiptsDb::InstalledPackageInfo& info)
+bool ReceiptsDb::getInstalledPackageInfo(const char* identifier, ReceiptsDb::InstalledPackageInfo& info, const std::string& volume)
 {
 	std::string path;
 	CFDataRef data;
@@ -29,7 +29,7 @@ bool ReceiptsDb::getInstalledPackageInfo(const char* identifier, ReceiptsDb::Ins
 	std::unique_ptr<Reader> fileReader;
 	std::unique_ptr<UInt8[]> fileData;
 	
-	path = getReceiptsPath(identifier, ".plist");
+	path = getReceiptsPath(identifier, ".plist", volume);
 	
 	if (::access(path.c_str(), F_OK) != 0)
 		return false;
@@ -58,53 +58,26 @@ bool ReceiptsDb::getInstalledPackageInfo(const char* identifier, ReceiptsDb::Ins
 	info.packageFileName = cfstring2stdstring((CFStringRef) CFDictionaryGetValue(plist, CFSTR("PackageFileName")));
 	
 	date = (CFDateRef) CFDictionaryGetValue(plist, CFSTR("InstallDate"));
-	info.installDate = CFDateGetAbsoluteTime(date);
+	info.installDate = date != nullptr ? CFDateGetAbsoluteTime(date) : 0;
+	
+	info.groups.clear();
+	CFArrayRef groups = (CFArrayRef) CFDictionaryGetValue(plist, CFSTR("PackageGroups"));
+	for (CFIndex i = 0; groups != nullptr && CFGetTypeID(groups) == CFArrayGetTypeID() && i < CFArrayGetCount(groups); i++)
+	{
+		CFStringRef group = (CFStringRef) CFArrayGetValueAtIndex(groups, i);
+		if (CFGetTypeID(group) == CFStringGetTypeID())
+			info.groups.push_back(cfstring2stdstring(group));
+	}
 	
 	return true;
 }
 
-bool ReceiptsDb::getInstalledPackageInfo(const char* identifier, std::string& plistXml)
-{
-	std::string path;
-	std::unique_ptr<Reader> fileReader;
-	std::unique_ptr<UInt8[]> fileData;
-	CFDataRef data;
-	CFDictionaryRef plist;
-	
-	path = getReceiptsPath(identifier, ".plist");
-	
-	if (::access(path.c_str(), F_OK) != 0)
-		return false;
-	
-	fileReader.reset(new FileReader(path));
-	fileData.reset(new UInt8[fileReader->length()]);
-	
-	if (fileReader->read(fileData.get(), fileReader->length(), 0) != fileReader->length())
-		throw std::runtime_error("Short read in getInstalledPackageInfo()");
-	
-	data = CFDataCreate(nullptr, fileData.get(), fileReader->length());
-	fileData.reset(nullptr);
-	
-	plist = (CFDictionaryRef) CFPropertyListCreateWithData(nullptr, data,
-			kCFPropertyListImmutable, nullptr, nullptr);
-	CFRelease(data);
-	
-	data = CFPropertyListCreateData(nullptr, plist,
-			kCFPropertyListXMLFormat_v1_0, 0, nullptr);
-	CFRelease(plist);
-	
-	plistXml.assign((const char*) CFDataGetBytePtr(data), CFDataGetLength(data));
-	CFRelease(data);
-	
-	return true;
-}
-
-std::shared_ptr<BOMStore> ReceiptsDb::getInstalledPackageBOM(const char* identifier)
+std::shared_ptr<BOMStore> ReceiptsDb::getInstalledPackageBOM(const char* identifier, const std::string& volume)
 {
 	std::shared_ptr<BOMStore> store;
 	std::string path;
 	
-	path = getReceiptsPath(identifier, ".bom");
+	path = getReceiptsPath(identifier, ".bom", volume);
 	
 	if (::access(path.c_str(), F_OK) != 0)
 		return store;
@@ -156,7 +129,8 @@ static void mkdirs(const char* dir)
 void ReceiptsDb::putInstalledPackageInfo(const char* identifier, const ReceiptsDb::InstalledPackageInfo& info)
 {
 	CFDictionaryRef plist;
-	CFTypeRef keys[6], values[6];
+	CFTypeRef keys[7], values[7];
+	CFIndex count = 6;
 	CFDataRef plistData;
 	std::string path;
 	int fd, wr;
@@ -177,11 +151,24 @@ void ReceiptsDb::putInstalledPackageInfo(const char* identifier, const ReceiptsD
 	values[4] = string2cfstring(info.packageFileName.c_str());
 	values[5] = CFDateCreate(nullptr, info.installDate);
 	
-	plist = CFDictionaryCreate(nullptr, keys, values, 6,
+	if (!info.groups.empty())
+	{
+		CFMutableArrayRef groups = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
+		for (const std::string& group : info.groups)
+		{
+			CFStringRef string = string2cfstring(group.c_str());
+			CFArrayAppendValue(groups, string);
+			CFRelease(string);
+		}
+		keys[count] = CFSTR("PackageGroups");
+		values[count++] = groups;
+	}
+	
+	plist = CFDictionaryCreate(nullptr, keys, values, count,
 			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	
-	for (CFTypeRef v : values)
-		CFRelease(v);
+	for (CFIndex i = 0; i < count; i++)
+		CFRelease(values[i]);
 	
 	plistData = CFPropertyListCreateData(nullptr, plist,
 			kCFPropertyListBinaryFormat_v1_0, 0, nullptr);
@@ -220,14 +207,19 @@ static CFStringRef string2cfstring(const char* str)
 	return CFStringCreateWithCString(nullptr, str, kCFStringEncodingUTF8);
 }
 
-std::string getReceiptsPath(const char* identifier, const char* ext)
+static std::string getReceiptsDirectory(const std::string& volume)
+{
+	return volume == "/" ? RECEIPTS_DIR : volume + RECEIPTS_DIR;
+}
+
+static std::string getReceiptsPath(const char* identifier, const char* ext, const std::string& volume)
 {
 	std::string path;
 	
 	if (!ReceiptsDb::isValidIdentifier(identifier))
 		throw std::runtime_error(std::string("Invalid package identifier: ") + identifier);
 	
-	path = RECEIPTS_DIR;
+	path = getReceiptsDirectory(volume);
 	path += '/';
 	path += identifier;
 	path += ext;
@@ -245,13 +237,13 @@ std::string ReceiptsDb::getInstalledPackageBOMPath(const char* identifier)
 	return getReceiptsPath(identifier, ".bom");
 }
 
-std::set<std::string> ReceiptsDb::getInstalledPackages()
+std::set<std::string> ReceiptsDb::getInstalledPackages(const std::string& volume)
 {
 	std::set<std::string> rv;
 	DIR* d;
 	struct dirent* ent;
 	
-	d = opendir(RECEIPTS_DIR);
+	d = opendir(getReceiptsDirectory(volume).c_str());
 	if (!d)
 		return rv;
 	
@@ -270,14 +262,12 @@ std::set<std::string> ReceiptsDb::getInstalledPackages()
 	return rv;
 }
 
-void ReceiptsDb::removePackage(const char* identifier)
+void ReceiptsDb::removePackage(const char* identifier, const std::string& volume)
 {
-	std::string path;
-	
-	path = getReceiptsPath(identifier, ".bom");
-	::unlink(path.c_str());
-	
-	path = getReceiptsPath(identifier, ".plist");
-	::unlink(path.c_str());
+	for (const char* ext : { ".bom", ".plist" })
+	{
+		const std::string path = getReceiptsPath(identifier, ext, volume);
+		if (::unlink(path.c_str()) != 0 && errno != ENOENT)
+			throw std::runtime_error("Cannot remove the receipt " + path + ": " + strerror(errno));
+	}
 }
-

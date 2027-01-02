@@ -5,6 +5,7 @@
 #include <libxml/parser.h>
 #include <libxml/xpath.h>
 #include <string>
+#include <vector>
 
 class PackageInfoXml
 {
@@ -29,6 +30,9 @@ public:
 	
 	// Whether installing needs administrator rights (the auth attribute)
 	bool requiresAuthentication() const;
+	
+	// The groups the package is a member of (pkgutil --pkg-groups)
+	std::vector<std::string> groups() const;
 	
 	static const char* SCRIPT_PREFLIGHT;
 	static const char* SCRIPT_POSTFLIGHT;
