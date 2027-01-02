@@ -7,6 +7,8 @@ class FileReader : public Reader
 {
 public:
 	FileReader(const std::string& path);
+	// Takes over an open file
+	explicit FileReader(int fd) : m_fd(fd) {}
 	~FileReader();
 	
 	int32_t read(void* buf, int32_t count, uint64_t offset) override;

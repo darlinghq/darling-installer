@@ -1581,6 +1581,7 @@ int Installer::installPayload(const char* subdir)
 	installedPackageInfo.packageFileName = getPackageName();
 	installedPackageInfo.prefixPath = concatPaths(m_target, m_installLocation);
 	installedPackageInfo.version = m_pkgInfo->version();
+	installedPackageInfo.groups = m_pkgInfo->groups();
 	
 	ReceiptsDb::putInstalledPackageInfo(identifier.c_str(), installedPackageInfo);
 	

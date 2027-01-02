@@ -70,6 +70,24 @@ bool PackageInfoXml::requiresAuthentication() const
 	return !v.empty() && v != "none";
 }
 
+std::vector<std::string> PackageInfoXml::groups() const
+{
+	std::vector<std::string> rv;
+	
+	m_context->node = nullptr;
+	xmlXPathObjectPtr obj = xmlXPathEvalExpression((const xmlChar*) "/pkg-info/groups/group", m_context);
+	for (int i = 0; obj != nullptr && obj->nodesetval != nullptr && i < obj->nodesetval->nodeNr; i++)
+	{
+		xmlChar* text = xmlNodeGetContent(obj->nodesetval->nodeTab[i]);
+		if (text != nullptr && *text)
+			rv.push_back((const char*) text);
+		xmlFree(text);
+	}
+	if (obj != nullptr)
+		xmlXPathFreeObject(obj);
+	return rv;
+}
+
 std::string PackageInfoXml::script(const char* phase) const
 {
 	std::string xpath;

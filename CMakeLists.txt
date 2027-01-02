@@ -63,9 +63,18 @@ add_darling_executable(installer
 	src/main-installer.cpp
 	src/main-uninstaller.cpp
 	src/main-pkgutil.cpp
+	src/pkg/ExtractionDirectory.cpp
+	src/pkg/FlatPackage.cpp
+	src/pkg/PackageSignature.cpp
 )
 
-target_link_libraries(installer z lzma bz2 xml2 cxx CoreFoundation Foundation)
+# As on macOS, pkgutil reads signatures with libxar and has Security verify them
+target_include_directories(installer PRIVATE
+	${CMAKE_SOURCE_DIR}/src/external/xar/darling/include
+	${CMAKE_SOURCE_DIR}/src/external/security/darling/include/macOS
+	${CMAKE_SOURCE_DIR}/src/external/security/darling/include
+)
+target_link_libraries(installer z lzma bz2 xml2 cxx CoreFoundation Foundation Security xar)
 install(TARGETS installer RUNTIME DESTINATION libexec/darling/usr/bin)
 
 set(BINARY_PACKAGING_MODE ON)

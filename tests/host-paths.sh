@@ -21,6 +21,7 @@ for f in "$src"/main*.cpp "$src"/pkg/Installer.cpp "$src"/pkg/BundlePackage.cpp 
 	case $f in */main-test.cpp) continue ;; esac
 	clang++ -std=c++11 -fblocks -D_FILE_OFFSET_BITS=64 -DRECEIPTS_DIR="\"$receipts\"" -I"$src" \
 		-include algorithm -include stdexcept -include cstring -isystem "$SWIFT_LIB" \
+		'-Dstrmode(mode, text)=(*(text) = 0)' \
 		$(pkg-config --cflags libxml-2.0) -w -c "$f" -o "$w/build/$(basename "$f" .cpp).o"
 done
 # The Objective-C++ parts (Distribution scripts, choices) are left out: a bundle package never reaches them
